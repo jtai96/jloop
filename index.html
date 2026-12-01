@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0e0e10">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>JLOOP</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20x2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffc56b%22/%3E%3Cstop%20offset%3D%22.5%22%20stop-color%3D%22%23ff7a59%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23b9a8ff%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2228%22%20fill%3D%22%231d1a2b%22/%3E%3Cpath%20d%3D%22M60%2060c-11-15-19-22-31-22a22%2022%200%200%200%200%2044c12%200%2020-7%2031-22s19-22%2031-22a22%2022%200%200%201%200%2044c-12%200-20-7-31-22z%22%20fill%3D%22none%22%20stroke%3D%22url%28%23g%29%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
 <style>
@@ -142,10 +144,32 @@ audio{filter:invert(.88) hue-rotate(200deg)}
 #splash .go{font-size:16px;padding:16px 30px;border-radius:16px;color:#1a1309;background:linear-gradient(180deg,#ffc56b,#f0a43a);box-shadow:0 0 30px rgba(255,181,71,.4),0 3px 0 #6b4410;text-transform:none;font-weight:700}
 #splash small{color:#5f577c;font-size:12px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-@media (orientation:landscape) and (max-height:620px){
+/* Orizzontale (desktop, tablet, telefono girato, schermo intero): strumenti a sinistra, loop machine a destra */
+@media (orientation:landscape) and (min-aspect-ratio:5/4){
  #app{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto 1fr;grid-template-areas:"top pads" "tabs pads" "ctx pads"}
  #padArea,#fxArea{height:100%;justify-content:center}
- #pads,#bankRow{max-width:none;width:calc(100dvh - 70px)}#fxGrid{max-width:none;width:calc(100dvh - 26px)}
+ #pads,#bankRow{max-width:none;width:min(calc(100dvh - 76px),56vw)}
+ #fxGrid{max-width:none;width:min(calc(100dvh - 28px),56vw)}
+}
+/* Schermi grandi: tutto un po' più grande e arioso */
+@media (orientation:landscape) and (min-height:760px) and (min-width:1200px){
+ #top{padding:14px 16px 6px;gap:10px}
+ .ib,.round{width:58px;min-width:58px;height:58px}.ib svg{width:24px;height:24px}
+ #lcd{padding:9px 16px 12px}#lcd .l1{font-size:13px}#lcdPos,#lcd .bpm b{font-size:30px}
+ #tabs{margin:8px 16px 6px}#tabs button{font-size:17px;padding:13px 0}
+ #ctx{padding:8px 16px 16px;gap:12px}
+ button,select{font-size:15px}.row{gap:8px}.row>.lbl{font-size:14px}
+ .seg button{padding:9px 14px}
+ .knobs{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+ .knob{padding:10px 14px 10px 10px;gap:12px}.knob svg{width:56px;height:56px}.knob span{font-size:13px}.knob b{font-size:18px}
+ canvas#wave{height:clamp(160px,26dvh,280px)}canvas#tl{height:110px}
+ .tools button{padding:15px 6px;font-size:14px}
+ .slots button{padding:12px 0;font-size:13px}
+ .hint{font-size:14px}
+ #padArea,#fxArea{padding:14px 16px 16px}#bankRow button{padding:12px 0;font-size:15px}
+ #pads,#fxGrid{gap:11px;padding:11px;border-radius:24px}
+ .pad .pl,.fx .nm{font-size:15px;left:12px;top:11px}.pad .pn{font-size:12px;right:12px;bottom:9px}
+ .fx .band{font-size:10px}
 }
 </style>
 </head>
@@ -1218,7 +1242,7 @@ const ACT={
  setfmt:el=>{S.settings.fmt=el.dataset.v;renderMenu()},
  demokit:()=>{const K=buildKit();K.forEach(([n,b],j)=>{const p=newPad(b,n);p.color=COLORS[j];S.pads[S.bank*16+j]=p});closeSheet();markDirty();updatePads();renderCtx()},
  setsemis:()=>{S.settings.semis=!S.settings.semis;renderMenu()},settrim:()=>{S.settings.autoTrim=!S.settings.autoTrim;renderMenu()},setnorm:()=>{S.settings.autoNorm=!S.settings.autoNorm;renderMenu()},
- fullscreen:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){toast('Schermo intero non disponibile')}renderMenu()},
+ fullscreen:async()=>{try{if(document.fullscreenElement){fsWanted=false;await document.exitFullscreen()}else{fsWanted=true;await document.documentElement.requestFullscreen()}}catch(e){toast('Schermo intero non disponibile')}renderMenu()},
  'bpm-':()=>{setBpm(S.bpm-1);renderTempo()},'bpm+':()=>{setBpm(S.bpm+1);renderTempo()},
  tap:()=>{const t=performance.now();if(taps.length&&t-taps[taps.length-1]>2000)taps.length=0;taps.push(t);if(taps.length>5)taps.shift();if(taps.length>=2){const iv=(taps[taps.length-1]-taps[0])/(taps.length-1);setBpm(Math.round(60000/iv*10)/10);renderTempo()}},
  'bpb-':()=>{S.bpb=Math.max(1,S.bpb-1);$('#bpbV').textContent=S.bpb;syncTempoFx();markDirty()},'bpb+':()=>{S.bpb=Math.min(16,S.bpb+1);$('#bpbV').textContent=S.bpb;syncTempoFx();markDirty()},
@@ -1260,12 +1284,19 @@ function frame(){requestAnimationFrame(frame);if(!ctx)return;const seq=S.seqs[S.
 window.addEventListener('resize',()=>{peakCache={};if(S.tab==='sample')drawWave()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ctx&&ctx.state!=='running')ctx.resume()});
 
+/* ---------- Schermo intero automatico su telefono/tablet ---------- */
+const isTouch=matchMedia('(pointer:coarse)').matches;
+function goFull(){if(!isTouch||document.fullscreenElement)return;const el=document.documentElement,rq=el.requestFullscreen||el.webkitRequestFullscreen;if(rq)try{const r=rq.call(el,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+// se si esce dallo schermo intero (es. gesto indietro), il primo tocco successivo lo ripristina
+let fsWanted=true;document.addEventListener('fullscreenchange',()=>{});
+document.addEventListener('pointerup',()=>{if(isTouch&&fsWanted&&!document.fullscreenElement&&!$('#splash'))goFull()},true);
+window.addEventListener('resize',()=>{if(S.tab==='sample')requestAnimationFrame(()=>{peakCache={};drawWave()})});
 /* ---------- Boot ---------- */
 (async function boot(){
  buildPads();buildFx();setTab('sample');
  try{await DB.open();const d=await DB.get('__auto__');if(d&&d.pads)deserialize(d);else loadDemo()}catch(e){console.warn('DB',e);loadDemo()}
  $('#songName').textContent=S.name;$('#bpmV').textContent=S.bpm;updatePads();renderCtx();requestAnimationFrame(frame);
- $('#goBtn').addEventListener('click',async()=>{try{await ensureAudio();[0,1,2,3,'m'].forEach(rebuildChain);applyMixer();$('#splash').remove()}catch(err){toast('Errore audio: '+err.message);console.error(err)}});
+ $('#goBtn').addEventListener('click',async()=>{goFull();try{await ensureAudio();[0,1,2,3,'m'].forEach(rebuildChain);applyMixer();$('#splash').remove()}catch(err){toast('Errore audio: '+err.message);console.error(err)}});
 })();
 </script>
 </body>

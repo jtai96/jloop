@@ -158,6 +158,8 @@ audio{filter:invert(.88) hue-rotate(200deg)}
 #splash p{color:var(--dim);font-size:15px;max-width:30ch;line-height:1.45}
 #splash .go{font-size:16px;padding:16px 30px;border-radius:16px;color:#1a1309;background:linear-gradient(180deg,#ffc56b,#f0a43a);box-shadow:0 0 30px rgba(255,181,71,.4),0 3px 0 #6b4410;text-transform:none;font-weight:700}
 #splash small{color:#5f577c;font-size:12px}
+/* Verticale, tab sequence: pad più bassi per lasciare spazio all'area di lavoro */
+@media (orientation:portrait),(max-aspect-ratio:5/4){#app.sq #pads{aspect-ratio:16/10;max-width:100%;gap:6px;padding:6px}#app.sq #bankRow{max-width:100%}#app.sq #bankRow button{padding:6px 0}#app.sq #padArea{padding-top:2px;gap:6px}#app.sq #tabs button{padding:7px 0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Orizzontale (desktop, tablet, telefono girato, schermo intero): strumenti a sinistra, loop machine a destra */
 @media (orientation:landscape) and (min-aspect-ratio:5/4){
@@ -1039,7 +1041,7 @@ function copyTo(i){const from=COPY.from;COPY.from=null;if(i===from){toast('Copia
  COPY.pair=[from,i];openSheet(`<div class="sh-h"><b>Pad occupato</b><button data-act="close">✕</button></div><div class="list"><button data-act="cmerge">MERGE — sovrapponi i due audio</button><button data-act="cswap">SWAP — scambia i pad</button><button data-act="cextend">EXTEND — aggiungi in coda</button><button data-act="close">ANNULLA</button></div>`)}
 
 /* ================= TABS / RENDER ================= */
-function setTab(t){S.tab=t;$('#tabs').style.setProperty('--ti',['sample','sequence','perform'].indexOf(t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#padArea').hidden=t==='perform';$('#fxArea').hidden=t!=='perform';renderCtx()}
+function setTab(t){S.tab=t;$('#app').classList.toggle('sq',t==='sequence');$('#tabs').style.setProperty('--ti',['sample','sequence','perform'].indexOf(t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#padArea').hidden=t==='perform';$('#fxArea').hidden=t!=='perform';renderCtx()}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
 function renderCtx(){const c=$('#ctx');c.classList.toggle('sqfit',S.tab==='sequence');if(S.tab==='sample')c.innerHTML=renderSample();else if(S.tab==='sequence')c.innerHTML=renderSequence();else c.innerHTML=renderPerform();if(S.tab==='sample'){setupWave();drawWave()}}
 const tg=(act,label,on,extra='')=>`<button data-act="${act}" class="${on?'on':''}" ${extra}>${label}</button>`;

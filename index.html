@@ -1146,24 +1146,50 @@ $('#fxGrid').addEventListener('pointerup',fxUp);$('#fxGrid').addEventListener('p
 /* ---------- Grid editor (sequenza) ---------- */
 const GED={tool:'PEN',page:0,drag:null};
 function pushUndo(){UNDO.push({slot:S.cur,data:JSON.stringify(S.seqs[S.cur],noPriv)});if(UNDO.length>40)UNDO.shift()}
-function openGrid(){GED.page=0;openSheet(`<div class="sh-h"><b>GRID · SEQ ${S.cur+1} · BANK ${BANKS[S.bank]}</b>${seg('gtool',['PEN','VEL','DICE'],GED.tool)}${tg('gpage','◀',false,'data-v="-1"')}<span id="gpl" class="hint"></span>${tg('gpage','▶',false,'data-v="1"')}${tg('sundo','UNDO',false)}${tg('close','✕',false)}</div><canvas id="ged"></canvas><p class="hint">PEN: tocca per aggiungere/togliere · VEL: trascina in verticale su una nota · DICE: probabilità 100→75→50→25%. Tocca il nome a sinistra per ascoltare. Righe = pad del bank corrente.</p>`,'full');setupGed();requestAnimationFrame(drawGed)}
-function gedGeom(cv){const s=S.seqs[S.cur],dpr=devicePixelRatio||1,W=cv.width,H=cv.height,LW=54*dpr,barsOnPage=Math.min(4,s.bars-GED.page*4),cols=Math.max(1,barsOnPage*S.bpb*4),cw=(W-LW)/cols,rh=H/16;return {s,dpr,W,H,LW,cols,cw,rh,t0:GED.page*4*S.bpb}}
-function drawGed(){const cv=$('#ged');if(!cv)return;const dpr=devicePixelRatio||1;cv.width=cv.clientWidth*dpr|0;cv.height=cv.clientHeight*dpr|0;const G=gedGeom(cv),g=cv.getContext('2d'),s=G.s;
+function openGrid(){GED.page=0;openSheet(`<div class="sh-h"><b>GRID · SEQ ${S.cur+1} · BANK ${BANKS[S.bank]}</b>${seg('gtool',['PEN','VEL','DICE'],GED.tool)}${tg('gpage','◀',false,'data-v="-1"')}<span id="gpl" class="hint"></span>${tg('gpage','▶',false,'data-v="1"')}${tg('sundo','UNDO',false)}${tg('close','✕',false)}</div><canvas id="ged"></canvas><p class="hint">PEN: tocca per aggiungere/togliere · VEL: trascina in verticale su una nota · DICE: probabilità 100→75→50→25%. Tocca il nome a sinistra per ascoltare. Righe = pad del bank corrente. Pinch con due dita per zoomare (orizzontale = tempo, verticale = righe), trascina per spostarti.</p>`,'full');setupGed();requestAnimationFrame(drawGed)}
+function gedGeom(cv){const s=S.seqs[S.cur],dpr=devicePixelRatio||1,W=cv.width,H=cv.height,LW=54*dpr,barsOnPage=Math.min(4,s.bars-GED.page*4),cols=Math.max(1,barsOnPage*S.bpb*4),GW=W-LW;
+ GED.zx=clamp(GED.zx||1,1,8);GED.zy=clamp(GED.zy||1,1,4);const cw=GW/cols*GED.zx,rh=H/16*GED.zy;GED.ox=clamp(GED.ox||0,0,Math.max(0,cols*cw-GW));GED.oy=clamp(GED.oy||0,0,Math.max(0,16*rh-H));
+ return {s,dpr,W,H,LW,GW,cols,cw,rh,ox:GED.ox,oy:GED.oy,t0:GED.page*4*S.bpb}}
+function drawGed(){const cv=$('#ged');if(!cv)return;const dpr=devicePixelRatio||1;cv.width=cv.clientWidth*dpr|0;cv.height=cv.clientHeight*dpr|0;const G=gedGeom(cv),g=cv.getContext('2d'),s=G.s,X=c=>G.LW+c*G.cw-G.ox,Y=r=>r*G.rh-G.oy;
  g.fillStyle='#100d1a';g.fillRect(0,0,G.W,G.H);
- for(let r=0;r<16;r++){const p=S.pads[S.bank*16+r];g.fillStyle=r%2?'#15121f':'#19162a';g.fillRect(G.LW,r*G.rh,G.W-G.LW,G.rh);g.fillStyle=p?p.color:'#2a2a2e';g.fillRect(0,r*G.rh+1,G.LW-3*dpr,G.rh-2);g.fillStyle=p?'#111':'#666';g.font=`bold ${Math.min(11*dpr,G.rh*0.45)}px sans-serif`;g.textBaseline='middle';g.fillText((p&&p.name?p.name:BANKS[S.bank]+(r+1)).slice(0,7),4*dpr,r*G.rh+G.rh/2)}
- for(let c=0;c<=G.cols;c++){g.fillStyle=c%(S.bpb*4)===0?'#5a5180':c%4===0?'#352f4f':'#221e33';g.fillRect(G.LW+c*G.cw,0,c%4===0?1.5*dpr:1,G.H)}
- for(const e of s.ev){if(e.t>=s.bars*S.bpb)continue;const r=e.p-S.bank*16;if(r<0||r>15)continue;const c=(e.t-G.t0)/0.25;if(c<-0.5||c>=G.cols)continue;const p=S.pads[e.p];const w=Math.max(G.cw*0.85,Math.min(e.d,64)/0.25*G.cw-2);g.globalAlpha=0.3+0.7*e.v;g.fillStyle=p?p.color:'#aaa';g.fillRect(G.LW+c*G.cw+1,r*G.rh+G.rh*0.12,w,G.rh*0.76);g.globalAlpha=1;g.fillStyle='#111';g.font=`bold ${Math.min(9*dpr,G.rh*0.35)}px sans-serif`;let t='';if(e.n)t+=(e.n>0?'+':'')+e.n;if(e.c<1)t+=' '+Math.round(e.c*100)+'%';if(t)g.fillText(t,G.LW+c*G.cw+3*dpr,r*G.rh+G.rh/2)}
- if(T.playing){const pos=curPos(),len=s.bars*S.bpb,f=((pos%len)+len)%len-G.t0;if(f>=0&&f<G.cols*0.25){g.fillStyle='#fff';g.fillRect(G.LW+f/0.25*G.cw,0,2*dpr,G.H)}}
+ g.save();g.beginPath();g.rect(G.LW,0,G.GW,G.H);g.clip();
+ for(let r=0;r<16;r++){g.fillStyle=r%2?'#15121f':'#19162a';g.fillRect(G.LW,Y(r),G.GW,G.rh)}
+ for(let c=0;c<=G.cols;c++){const x=X(c);if(x<G.LW-2||x>G.W+2)continue;g.fillStyle=c%(S.bpb*4)===0?'#5a5180':c%4===0?'#352f4f':'#221e33';g.fillRect(x,0,c%4===0?1.5*dpr:1,G.H)}
+ for(const e of s.ev){if(e.t>=s.bars*S.bpb)continue;const r=e.p-S.bank*16;if(r<0||r>15)continue;const c=(e.t-G.t0)/0.25;if(c<-0.5||c>=G.cols)continue;const p=S.pads[e.p];const w=Math.max(G.cw*0.85,Math.min(e.d,64)/0.25*G.cw-2);g.globalAlpha=0.3+0.7*e.v;g.fillStyle=p?p.color:'#aaa';g.fillRect(X(c)+1,Y(r)+G.rh*0.12,w,G.rh*0.76);g.globalAlpha=1;g.fillStyle='#111';g.font=`bold ${Math.min(9*dpr*Math.min(GED.zy,1.6),G.rh*0.35)}px sans-serif`;g.textBaseline='middle';let t='';if(e.n)t+=(e.n>0?'+':'')+e.n;if(e.c<1)t+=' '+Math.round(e.c*100)+'%';if(t)g.fillText(t,X(c)+3*dpr,Y(r)+G.rh/2)}
+ if(T.playing){const pos=curPos(),len=s.bars*S.bpb,f=((pos%len)+len)%len-G.t0;if(f>=0&&f<G.cols*0.25){g.fillStyle='#fff';g.fillRect(X(f/0.25),0,2*dpr,G.H)}}
+ g.restore();
+ for(let r=0;r<16;r++){const y=Y(r);if(y>G.H||y+G.rh<0)continue;const p=S.pads[S.bank*16+r];g.fillStyle=p?p.color:'#2a2a2e';g.fillRect(0,y+1,G.LW-3*dpr,G.rh-2);g.fillStyle=p?'#111':'#666';g.font=`bold ${Math.min(11*dpr,G.rh*0.45)}px sans-serif`;g.textBaseline='middle';g.fillText((p&&p.name?p.name:BANKS[S.bank]+(r+1)).slice(0,7),4*dpr,y+G.rh/2)}
+ if(GED.zx>1.01||GED.zy>1.01){const t=`${GED.zx.toFixed(1)}×${GED.zy>1.01?' · '+GED.zy.toFixed(1)+'×':''}`;g.font=`bold ${10*dpr}px sans-serif`;g.textBaseline='top';const tw=g.measureText(t).width;g.fillStyle='rgba(18,15,28,.85)';g.fillRect(G.W-tw-12*dpr,4*dpr,tw+8*dpr,16*dpr);g.fillStyle='#ffb547';g.fillText(t,G.W-tw-8*dpr,7*dpr)}
  const pl=$('#gpl');if(pl)pl.textContent=`bar ${GED.page*4+1}–${GED.page*4+Math.min(4,s.bars-GED.page*4)} / ${s.bars}`}
-function setupGed(){const cv=$('#ged');
- const at=e=>{const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1,G=gedGeom(cv),x=(e.clientX-r.left)*dpr,y=(e.clientY-r.top)*dpr;return {G,x,y,row:clamp(Math.floor(y/G.rh),0,15),col:Math.floor((x-G.LW)/G.cw)}};
+function setupGed(){const cv=$('#ged');GED.zx=GED.zy=1;GED.ox=GED.oy=0;
+ const at=e=>{const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1,G=gedGeom(cv),x=(e.clientX-r.left)*dpr,y=(e.clientY-r.top)*dpr;return {G,x,y,row:clamp(Math.floor((y+G.oy)/G.rh),0,15),col:Math.floor((x-G.LW+G.ox)/G.cw)}};
  const find=(pad,colAbs)=>S.seqs[S.cur].ev.find(e=>e.p===pad&&Math.floor(e.t*4+1e-6)===colAbs);
- cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);const a=at(e),pad=S.bank*16+a.row;if(a.x<a.G.LW){trigger(pad);return}if(a.col<0||a.col>=a.G.cols)return;const colAbs=a.G.t0*4+a.col,ev=find(pad,colAbs),s=S.seqs[S.cur];
-  if(GED.tool==='PEN'){pushUndo();if(ev)s.ev.splice(s.ev.indexOf(ev),1);else{s.ev.push({p:pad,t:colAbs/4,v:0.8,d:0.25,n:0,c:1});trigger(pad,{vel:0.8})}markDirty();drawGed()}
-  else if(GED.tool==='VEL'&&ev){pushUndo();GED.drag={ev,y:e.clientY,v:ev.v}}
-  else if(GED.tool==='DICE'&&ev){pushUndo();ev.c=ev.c>0.9?0.75:ev.c>0.6?0.5:ev.c>0.4?0.25:1;markDirty();drawGed()}});
- cv.addEventListener('pointermove',e=>{if(!GED.drag)return;GED.drag.ev.v=clamp(GED.drag.v+(GED.drag.y-e.clientY)/150,0.05,1);drawGed()});
- const up=()=>{if(GED.drag){GED.drag=null;markDirty()}};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+ const P=new Map();let pinch=null,tap=null,lastTap=0;
+ const startPinch=()=>{const [a,b]=[...P.values()],r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1,G=gedGeom(cv);
+  const mx=((a.x+b.x)/2-r.left)*dpr,my=((a.y+b.y)/2-r.top)*dpr;
+  pinch={dx:Math.abs(a.x-b.x),dy:Math.abs(a.y-b.y),zx:GED.zx,zy:GED.zy,mx,my,cx:(mx-G.LW+G.ox)/(G.cw/GED.zx),cy:(my+G.oy)/(G.rh/GED.zy)}};
+ cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}P.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(P.size===2){if(tap&&tap.vel){tap.vel.ev.v=tap.vel.v}tap=null;GED.drag=null;startPinch();return}if(P.size>2)return;
+  const a=at(e),pad=S.bank*16+a.row;if(a.x<a.G.LW){trigger(pad);return}if(a.col<0||a.col>=a.G.cols)return;const colAbs=a.G.t0*4+a.col,ev=find(pad,colAbs);
+  tap={x:e.clientX,y:e.clientY,pad,colAbs,ev};
+  if(GED.tool==='VEL'&&ev){GED.drag={ev,y:e.clientY,v:ev.v,pushed:false};tap.vel=GED.drag}});
+ cv.addEventListener('pointermove',e=>{const q=P.get(e.pointerId);if(!q)return;q.x=e.clientX;q.y=e.clientY;
+  if(pinch&&P.size===2){const [a,b]=[...P.values()],r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;
+   if(pinch.dx>30)GED.zx=clamp(pinch.zx*Math.abs(a.x-b.x)/pinch.dx,1,8);if(pinch.dy>30)GED.zy=clamp(pinch.zy*Math.abs(a.y-b.y)/pinch.dy,1,4);
+   const G0=gedGeom(cv),mx=((a.x+b.x)/2-r.left)*dpr,my=((a.y+b.y)/2-r.top)*dpr;
+   GED.ox=pinch.cx*(G0.cw/GED.zx)*GED.zx-(mx-G0.LW);GED.oy=pinch.cy*(G0.rh/GED.zy)*GED.zy-my;drawGed();return}
+  if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10&&!GED.drag)tap.moved=true;
+  if(GED.drag){if(!GED.drag.pushed){pushUndo();GED.drag.pushed=true}GED.drag.ev.v=clamp(GED.drag.v+(GED.drag.y-e.clientY)/150,0.05,1);drawGed()}
+  else if(tap&&tap.moved&&(GED.zx>1||GED.zy>1)){const dpr=devicePixelRatio||1;GED.ox-=(e.clientX-(tap.px??tap.x))*dpr;GED.oy-=(e.clientY-(tap.py??tap.y))*dpr;tap.px=e.clientX;tap.py=e.clientY;drawGed()}});
+ const up=e=>{const had=P.delete(e.pointerId);if(!had)return;
+  if(pinch){if(P.size<2)pinch=null;tap=null;return}
+  if(GED.drag){if(GED.drag.pushed)markDirty();GED.drag=null;tap=null;return}
+  if(tap&&!tap.moved&&e.type==='pointerup'){const s=S.seqs[S.cur],ev=tap.ev;
+   if(GED.tool==='PEN'){pushUndo();if(ev)s.ev.splice(s.ev.indexOf(ev),1);else{s.ev.push({p:tap.pad,t:tap.colAbs/4,v:0.8,d:0.25,n:0,c:1});trigger(tap.pad,{vel:0.8})}markDirty();drawGed()}
+   else if(GED.tool==='DICE'&&ev){pushUndo();ev.c=ev.c>0.9?0.75:ev.c>0.6?0.5:ev.c>0.4?0.25:1;markDirty();drawGed()}}
+  tap=null};
+ cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+ cv.addEventListener('wheel',e=>{e.preventDefault();const dpr=devicePixelRatio||1;if(e.ctrlKey||e.metaKey){const r=cv.getBoundingClientRect(),G=gedGeom(cv),mx=(e.clientX-r.left)*dpr,cx=(mx-G.LW+G.ox)/(G.cw/GED.zx),f=Math.exp(-e.deltaY*0.01);GED.zx=clamp(GED.zx*f,1,8);const G1=gedGeom(cv);GED.ox=cx*(G1.cw)-(mx-G1.LW)}else{GED.ox+=(e.shiftKey?e.deltaY:e.deltaX)*dpr;if(!e.shiftKey)GED.oy+=e.deltaY*dpr}drawGed()},{passive:false});
 }
 
 /* ---------- Auto-chop ---------- */

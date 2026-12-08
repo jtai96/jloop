@@ -82,6 +82,13 @@ canvas#tl{width:100%;height:74px;border-radius:13px;display:block}
 .sqp select{flex:1;min-width:0;padding:6px 8px}
 .sqp .hint{font-size:11.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none}
 .sqp .sp{flex:1}
+#app .sqp.smpx .row{flex-wrap:wrap}
+.sqp .hint.wrap{white-space:normal;overflow:auto}
+.sqp canvas#wave{flex:1;min-height:44px;height:auto}
+.sqp canvas#wave.sm{flex:1 1 40px;min-height:36px}
+.sqp .tools{grid-template-columns:repeat(4,1fr);gap:4px}.sqp .tools button{padding:6px 2px;font-size:10.5px}
+.sqp .knobs{gap:5px}
+.sqp .sqnav{flex:none}
 #octTip{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;font-family:var(--mono);font-size:22px;color:var(--amber);background:rgba(18,15,28,.88);padding:8px 16px;border-radius:12px;opacity:0;transition:opacity .25s;z-index:5}
 #octTip.show{opacity:1}
 .hint{font-size:12.5px;color:var(--dim);line-height:1.5;max-width:68ch}
@@ -552,7 +559,7 @@ function newPad(buf,name){return {buf,name:name||'',color:COLORS[(Math.random()*
 function newSeq(){return {bars:1,ev:[]}}
 function newBus(){return {vol:0.8,pan:0,mute:false,solo:false,fx:[null,null,null,null,null]}}
 function freshState(){return {name:'Nuova song',bpm:90,bpb:4,swing:0,quant:true,pads:Array(64).fill(null),seqs:Array.from({length:32},newSeq),buses:[newBus(),newBus(),newBus(),newBus()],master:{vol:0.9,fx:[null,null,null,null,null]}}}
-const S=Object.assign(freshState(),{cur:0,bank:0,sel:0,metro:false,settings:{semis:false,autoTrim:true,autoNorm:true,fmt:'MP3'},tab:'sample',src:'MIC',micFx:'OFF',monitor:false,sub:'PLAY',seqSub:'slot',kb:{on:false,pad:0,mode:'GRID',scale:'CHROMATIC',root:0,oct:0,trip:false},vel:false,hold:false,view:[0,1]});
+const S=Object.assign(freshState(),{cur:0,bank:0,sel:0,metro:false,settings:{vari:false,semis:false,autoTrim:true,autoNorm:true,fmt:'MP3'},tab:'sample',src:'MIC',micFx:'OFF',monitor:false,sub:'PLAY',seqSub:'slot',kb:{on:false,pad:0,mode:'GRID',scale:'CHROMATIC',root:0,oct:0,trip:false},vel:false,hold:false,view:[0,1]});
 const UNDO=[];
 
 /* ================= BUFFER UTILS (funzionano anche senza AudioContext) ================= */
@@ -754,11 +761,25 @@ function playBuf(p){
   p._c={key,src:p.buf,buf:b}}
  return p._c.buf;
 }
+/* Pitch shift a durata costante: WSOLA (stretch) + playbackRate. Toggle VARISPEED = comportamento classico */
+function wsola(b,a){const sr=b.sampleRate,cs=chans(b),n=b.length,N=Math.max(256,Math.round(sr*0.03)&~1),Hs=N/2,Ha=Hs/a,tol=Math.round(sr*0.012),oL=Math.round(n*a);
+ let mono=cs[0];if(cs.length>1){mono=new Float32Array(n);for(const c of cs)for(let i=0;i<n;i++)mono[i]+=c[i]/cs.length}
+ const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
+ const out=cs.map(()=>new Float32Array(oL+N)),nrm=new Float32Array(oL+N),maxP=Math.max(0,n-N);
+ const corr=(t,c)=>{let s=0;for(let i=0;i<N;i+=4)s+=mono[t+i]*mono[c+i];return s};let prev=0;
+ for(let k=0;k*Hs<oL;k++){let pos=Math.min(maxP,Math.round(k*Ha));
+  if(k>0){const tg=Math.min(maxP,prev+Hs);let best=pos,bv=-1e9;const lo=Math.max(0,pos-tol),hi=Math.min(maxP,pos+tol);
+   for(let c=lo;c<=hi;c+=4){const v=corr(tg,c);if(v>bv){bv=v;best=c}}const l2=Math.max(0,best-3),h2=Math.min(maxP,best+3);for(let c=l2;c<=h2;c++){const v=corr(tg,c);if(v>bv){bv=v;best=c}}pos=best}
+  const o=k*Hs;for(let ch=0;ch<cs.length;ch++){const x=cs[ch],y=out[ch];for(let i=0;i<N&&pos+i<n;i++)y[o+i]+=x[pos+i]*win[i]}for(let i=0;i<N;i++)nrm[o+i]+=win[i];prev=pos}
+ const r=ctx.createBuffer(cs.length,Math.max(1,oL),sr);for(let ch=0;ch<cs.length;ch++){const y=out[ch],d=r.getChannelData(ch);for(let i=0;i<oL;i++)d[i]=nrm[i]>1e-3?y[i]/nrm[i]:0}return r}
+function shiftBuf(p,b,semis){if(!p._ps||p._ps.src!==b)p._ps={src:b,m:new Map()};const k=semis.toFixed(2);let r=p._ps.m.get(k);if(!r){if(p._ps.m.size>48)p._ps.m.clear();r=wsola(b,Math.pow(2,semis/12));p._ps.m.set(k,r)}return r}
+let warmT=null;function kbPrewarm(){clearTimeout(warmT);if(!S.kb.on||S.settings.vari||S.kb.mode!=='GRID'||!ctx)return;const p=S.pads[S.kb.pad];if(!p)return;const q=[];for(let j=0;j<16;j++){const sm=noteFor(j);if(Math.abs(sm)>0.005)q.push(sm)}
+ const step=()=>{const sm=q.shift();if(sm==null)return;try{shiftBuf(p,playBuf(p),sm)}catch(e){}warmT=setTimeout(step,15)};warmT=setTimeout(step,60)}
 function trigger(i,o={}){
  const p=S.pads[i];if(!p||!p.buf||!ctx||!A.buses)return null;
  const when=Math.max(o.when||0,ctx.currentTime),vel=o.vel==null?1:o.vel,semis=o.semis||0;
  if(p.choke){voices.slice().forEach(v=>{const q=S.pads[v.pad];if(!q)return;if((p.choke===7&&v.pad===i)||(p.choke<7&&q.choke===p.choke))stopVoice(v,when,0.006)})}
- const b=playBuf(p),pp=p.loop&&p.pingpong,dur=b.duration;
+ let b=playBuf(p);if(semis&&Math.abs(semis)>0.005&&!S.settings.vari&&!o.vari)b=shiftBuf(p,b,semis);const pp=p.loop&&p.pingpong,dur=b.duration;
  let off=0,len=dur;if(!pp){const s=p.reverse?1-p.end:p.start,e=p.reverse?1-p.start:p.end;off=s*dur;len=Math.max(0.002,(e-s)*dur)}
  const src=ctx.createBufferSource();src.buffer=b;const rate=Math.pow(2,(p.pitch+semis)/12);src.playbackRate.value=rate*gPitch;
  const g=ctx.createGain();g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(vel,when+Math.max(0.002,p.attack));
@@ -1002,7 +1023,7 @@ function updatePads(){
   d.style.setProperty('--c',col||'#2a2a2e');d.classList.toggle('full',!!(kb||p));d.classList.toggle('sel',!kb&&i===S.sel);d.classList.toggle('recording',!kb&&REC.pad===i&&(REC.mode==='mic'||REC.mode==='res'));
   d.querySelector('.pl').textContent=lab;d.querySelector('.pn').textContent=num});
  $$('#bankRow [data-bank]').forEach(b=>{const k=+b.dataset.bank;b.classList.toggle('on',k===S.bank);b.classList.toggle('dot',S.pads.slice(k*16,k*16+16).some(Boolean))});
- $('#bKeys').classList.toggle('on',kb);$('#bVel').classList.toggle('on',S.vel);$('#bDel').classList.toggle('on',delHeld);
+ if(kb)kbPrewarm();$('#bKeys').classList.toggle('on',kb);$('#bVel').classList.toggle('on',S.vel);$('#bDel').classList.toggle('on',delHeld);
 }
 function flashPad(i,when){if(S.kb.on)return;const dl=Math.max(0,(when-ctx.currentTime)*1000);setTimeout(()=>{if(Math.floor(i/16)!==S.bank)return;const el=$$('#pads .pad')[i%16];if(!el)return;el.classList.add('hit');setTimeout(()=>el.classList.remove('hit'),90)},dl)}
 let delHeld=false,delUsed=false,FILE_TARGET=null;const COPY={from:null},SCOPY={from:null};
@@ -1041,34 +1062,48 @@ function copyTo(i){const from=COPY.from;COPY.from=null;if(i===from){toast('Copia
  COPY.pair=[from,i];openSheet(`<div class="sh-h"><b>Pad occupato</b><button data-act="close">✕</button></div><div class="list"><button data-act="cmerge">MERGE — sovrapponi i due audio</button><button data-act="cswap">SWAP — scambia i pad</button><button data-act="cextend">EXTEND — aggiungi in coda</button><button data-act="close">ANNULLA</button></div>`)}
 
 /* ================= TABS / RENDER ================= */
-function setTab(t){S.tab=t;$('#app').classList.toggle('sq',t==='sequence');$('#tabs').style.setProperty('--ti',['sample','sequence','perform'].indexOf(t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#padArea').hidden=t==='perform';$('#fxArea').hidden=t!=='perform';renderCtx()}
+function setTab(t){S.tab=t;$('#app').classList.toggle('sq',t!=='perform');$('#tabs').style.setProperty('--ti',['sample','sequence','perform'].indexOf(t));$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#padArea').hidden=t==='perform';$('#fxArea').hidden=t!=='perform';renderCtx()}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
-function renderCtx(){const c=$('#ctx');c.classList.toggle('sqfit',S.tab==='sequence');if(S.tab==='sample')c.innerHTML=renderSample();else if(S.tab==='sequence')c.innerHTML=renderSequence();else c.innerHTML=renderPerform();if(S.tab==='sample'){setupWave();drawWave()}}
+function renderCtx(){const c=$('#ctx');c.classList.add('sqfit');if(S.tab==='sample')c.innerHTML=renderSample();else if(S.tab==='sequence')c.innerHTML=renderSequence();else c.innerHTML=renderPerform();if(S.tab==='sample'){setupWave();drawWave()}}
 const tg=(act,label,on,extra='')=>`<button data-act="${act}" class="${on?'on':''}" ${extra}>${label}</button>`;
 const seg=(act,opts,cur)=>`<span class="seg">${opts.map(o=>`<button data-act="${act}" data-v="${o}" class="${o===cur?'on':''}">${o}</button>`).join('')}</span>`;
 
+const SMI={src:'<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+ wave:'<svg viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0"/></svg>',
+ knob:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-4"/></svg>',
+ play:'<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>',
+ env:'<svg viewBox="0 0 24 24"><path d="M3 19l5-13 4 6h5l4 7"/></svg>',
+ mix:'<svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><path d="M4 14h4M10 8h4M16 12h4"/></svg>',
+ tools:'<svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 18M8.5 15.5L20 6"/></svg>'};
+const SMN={src:'Sorgente',wave:'Forma d’onda',knob:'Vol / pitch / pan',play:'Play',env:'Inviluppo',mix:'Mix',tools:'Strumenti'};
+const subNav=(act,icons,names,cur)=>`<div class="sqnav">${Object.keys(icons).map(k=>`<button data-act="${act}" data-v="${k}" class="${k===cur?'on':''}" title="${names[k]}" aria-label="${names[k]}">${icons[k]}</button>`).join('')}</div>`;
 function renderSample(){
- const p=S.pads[S.sel];
- let h=`<div class="row"><span class="lbl">SOURCE</span>${seg('src',['MIC','RESAMPLE','FILE'],S.src)}${S.src==='MIC'?`<select data-act="micfx">${MICFX.map(m=>`<option ${m===S.micFx?'selected':''}>${m}</option>`).join('')}</select>${tg('monitor','MON',S.monitor)}`:''}</div>`;
- h+=`<canvas id="wave"></canvas>`;
- if(!p){const how=S.src==='MIC'?'Tieni premuto un pad vuoto per registrare dal microfono, rilascia per fermare.':S.src==='RESAMPLE'?'Tocca un pad vuoto per registrare l’uscita dell’app (pad, sequenze, effetti live). Tocca di nuovo per fermare.':'Tocca un pad vuoto per importare audio o video.';return h+`<p class="hint"><b>Pad ${BANKS[S.sel>>4]}${S.sel%16+1} vuoto.</b> ${how}</p>`}
- h+=`<div class="row">${tg('zoomin','🔍＋',false)}${tg('zoomout','🔍－',false)}<span class="hint" style="flex:1;text-align:right">${p.name||'—'} · ${p.buf.duration.toFixed(2)}s · ${p.buf.numberOfChannels===2?'stereo':'mono'} · ${(p.buf.sampleRate/1000).toFixed(1)}kHz</span></div>`;
- h+=`<div class="knobs">${knob({l:'VOL',get:()=>p.vol,set:v=>p.vol=v,min:0,max:1.5,def:0.8,fmt:F.pct})}${knob({l:'PITCH',get:()=>p.pitch,set:v=>p.pitch=v,min:-24,max:24,def:0,fmt:F.st,step:S.settings.semis?1:0.01})}${knob({l:'PAN',get:()=>p.pan,set:v=>p.pan=v,min:-1,max:1,def:0,fmt:F.pan})}</div>`;
- h+=`<div class="row">${seg('sub',['PLAY','ENV','MIX','TOOLS'],S.sub)}</div>`;
- if(S.sub==='PLAY'){
+ const p=S.pads[S.sel],t=S.smp||'wave';
+const srcRow=`<div class="row"><span class="lbl">SOURCE</span>${seg('src',['MIC','RESAMPLE','FILE'],S.src)}${S.src==='MIC'?`<select data-act="micfx">${MICFX.map(m=>`<option ${m===S.micFx?'selected':''}>${m}</option>`).join('')}</select>${tg('monitor','MON',S.monitor)}`:''}</div>`;
+ const how=S.src==='MIC'?'Tieni premuto un pad vuoto per registrare dal microfono, rilascia per fermare.':S.src==='RESAMPLE'?'Tocca un pad vuoto per registrare l’uscita dell’app (pad, sequenze, effetti live). Tocca di nuovo per fermare.':'Tocca un pad vuoto per importare audio o video.';
+ let h=subNav('smp',SMI,SMN,t)+'<div class="sqp smpx">';
+ if(t==='src')return h+srcRow+`<p class="hint wrap">${how}</p></div>`;
+ if(!p){if(t==='wave')h+=`<canvas id="wave"></canvas>`;return h+`<p class="hint wrap"><b>Pad ${BANKS[S.sel>>4]}${S.sel%16+1} vuoto.</b> ${how}</p></div>`}
+ if(t==='wave'){
+  h+=`<div class="row">${tg('zoomin','🔍＋',false)}${tg('zoomout','🔍－',false)}<span class="hint" style="flex:1;text-align:right">${p.name||'—'} · ${p.buf.duration.toFixed(2)}s · ${p.buf.numberOfChannels===2?'stereo':'mono'} · ${(p.buf.sampleRate/1000).toFixed(1)}kHz</span></div>`;
+  h+=`<canvas id="wave"></canvas>`;
+ }else if(t==='knob'){
+  h+=`<div class="knobs">${knob({l:'VOL',get:()=>p.vol,set:v=>p.vol=v,min:0,max:1.5,def:0.8,fmt:F.pct})}${knob({l:'PITCH',get:()=>p.pitch,set:v=>p.pitch=v,min:-24,max:24,def:0,fmt:F.st,step:S.settings.semis?1:0.01})}${knob({l:'PAN',get:()=>p.pan,set:v=>p.pan=v,min:-1,max:1,def:0,fmt:F.pan})}</div>`;
+ }else if(t==='play'){
   h+=`<div class="row">${tg('oneshot',p.loop?'HOLD':'ONE SHOT',p.oneshot)}${tg('reverse','REVERSE',p.reverse)}${tg('loop','LOOP',p.loop)}${p.loop?tg('pingpong','PING PONG',p.pingpong):''}</div>`;
   if(p.loop&&!p.pingpong)h+=`<div class="knobs">${knob({l:'LOOP POINT',get:()=>p.loopPt,set:v=>{p.loopPt=v;drawWave()},min:0,max:0.99,def:0,fmt:F.pct})}</div>`;
   h+=`<div class="row"><span class="lbl">CHOKE</span>${seg('choke',CHOKES,CHOKES[p.choke])}</div><div class="row"><span class="lbl">QUALITY</span>${seg('quality',QUALS,p.quality)}</div>`;
- }else if(S.sub==='ENV'){
+ }else if(t==='env'){
   h+=`<div class="knobs">${knob({l:'ATTACK',get:()=>p.attack,set:v=>p.attack=v,min:0,max:2,def:0,fmt:F.sec})}${knob({l:'RELEASE',get:()=>p.release,set:v=>p.release=v,min:0.005,max:4,def:0.04,fmt:F.sec,log:true})}${knob({l:'TONE',get:()=>p.tone,set:v=>p.tone=v,min:-1,max:1,def:0,fmt:F.tone})}</div><p class="hint">TONE: sinistra = passa-basso, destra = passa-alto. RELEASE agisce sui pad in modalità HOLD/gate.</p>`;
- }else if(S.sub==='MIX'){
+ }else if(t==='mix'){
   h+=`<div class="row">${tg('eqon','EQ '+(p.eq.on?'ON':'OFF'),p.eq.on)}${tg('eqreset','RESET',false)}<span class="lbl" style="margin-left:8px">BUS</span>${seg('bus',['A','B','C','D'],BANKS[p.bus])}</div>`;
   h+=`<div class="knobs">${knob({l:'LOW',get:()=>p.eq.low,set:v=>p.eq.low=v,min:-18,max:18,def:0,fmt:F.db})}${knob({l:'MID',get:()=>p.eq.mid,set:v=>p.eq.mid=v,min:-18,max:18,def:0,fmt:F.db})}${knob({l:'HIGH',get:()=>p.eq.high,set:v=>p.eq.high=v,min:-18,max:18,def:0,fmt:F.db})}${knob({l:'Q',get:()=>p.eq.q,set:v=>p.eq.q=v,min:0.5,max:10,def:1,fmt:v=>v.toFixed(1),log:true})}</div>`;
- }else{
+ }else if(t==='tools'){
+  h+='<canvas id="wave" class="sm"></canvas>';
   const T_=[['label','LABEL'],['color','COLOR'],['crop','CROP'],['normalize','NORMALIZE'],['fadein','FADE IN'],['fadeout','FADE OUT'],['rev','REVERSE ✂'],['trim','TRIM SILENCE'],['mono','MAKE MONO'],['bounce','BOUNCE'],['chop','AUTO-CHOP'],['copy','COPY TO PAD'],['export','EXPORT'],['undoedit','UNDO EDIT'],['delete','DELETE']];
   h+=`<div class="tools">${T_.map(([k,l])=>`<button data-act="tool" data-v="${k}" class="${k==='delete'?'warn':''}">${l}</button>`).join('')}</div><p class="hint">CROP/FADE/REVERSE ✂ agiscono sulla selezione (maniglie rosse). Le modifiche ✂ sono distruttive: UNDO EDIT annulla l’ultima.</p>`;
  }
- return h;
+ return h+'</div>';
 }
 function renderSlots(small){return `<div class="slots ${small?'small':''}">${S.seqs.map((s,i)=>`<button data-act="slot" data-v="${i}" class="${s.ev.length?'has':''} ${i===S.cur?'cur':''} ${SCOPY.from===i?'src':''}">${i+1}</button>`).join('')}</div>`}
 const SQI={slot:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
@@ -1089,15 +1124,17 @@ function renderSequence(){
   const kp=S.pads[S.kb.pad],b=kp&&S.kb.on?kbBase():null;
   h+=`<div class="row">${tg('keys','KEYS '+(S.kb.on?'ON':'OFF'),S.kb.on)}${seg('kbmode',['GRID','REPEAT'],S.kb.mode)}${S.kb.mode==='GRID'?`<select data-act="scale">${Object.keys(SCALES).map(k=>`<option ${k===S.kb.scale?'selected':''}>${k}</option>`).join('')}</select>`:tg('trip','TRIPLETS',S.kb.trip)}</div>`;
   if(S.kb.mode==='GRID'){
-   h+=`<div class="row"><span class="lbl">root</span>${tg('root-','−',false)}<b style="min-width:26px;text-align:center">${NN[(S.kb.root%12+12)%12]}</b>${tg('root+','+',false)}<span class="sp"></span><span class="lbl">ott</span>${tg('oct-','−',false)}<b style="min-width:20px;text-align:center">${S.kb.oct}</b>${tg('oct+','+',false)}</div>`;
+   h+=`<div class="row"><span class="lbl">root</span>${tg('root-','−',false)}<b style="min-width:26px;text-align:center">${NN[(S.kb.root%12+12)%12]}</b>${tg('root+','+',false)}${tg('vari','VARI',S.settings.vari,'title="Varispeed: il pitch cambia anche la velocità"')}<span class="sp"></span><span class="lbl">ott</span>${tg('oct-','−',false)}<b style="min-width:20px;text-align:center">${S.kb.oct}</b>${tg('oct+','+',false)}</div>`;
    h+=`<p class="hint">${!S.kb.on?'Seleziona un pad e premi KEYS.':b!=null?`Sample: <b>${midiName(Math.round(b))}</b>${Math.abs(b-Math.round(b))>=0.05?` (${b>Math.round(b)?'+':'−'}${Math.round(Math.abs(b-Math.round(b))*100)}c, accordato)`:''} · swipe ⇆ sui pad = ottava`:'Nota non rilevata: offset in semitoni · swipe ⇆ = ottava'}</p>`;
   }else h+=`<p class="hint">Righe = 1/4…1/32 (dal basso), colonne = velocity.</p>`;
  }
  return h+'</div>';
 }
-function renderPerform(){
- return `<div class="row">${tg('hold','HOLD',S.hold)}${tg('mixer','MIXER',false)}${tg('songrec',REC.mode==='song'?'■ STOP & ESPORTA':'⏺ REC SONG',REC.mode==='song')}${tg('fxoff','FX OFF',false)}</div>${renderSlots(true)}<p class="hint">Tieni premuto un effetto e scorri in verticale per dosarlo; con più dita ne usi più insieme. Pitch, filter e vibroflange partono dal centro, stutter e cutter vanno a tempo. Con hold restano accesi: doppio tocco per spegnerne uno.</p>`;
-}
+const PFI={live:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',info:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>'};
+const PFN={live:'Controlli e slot',info:'Aiuto'};
+function renderPerform(){const t=S.pfs||'live';let h=subNav('pfs',PFI,PFN,t)+'<div class="sqp">';
+ if(t==='live')h+=`<div class="row">${tg('hold','HOLD',S.hold)}${tg('mixer','MIXER',false)}${tg('songrec',REC.mode==='song'?'■ STOP & ESPORTA':'⏺ REC SONG',REC.mode==='song')}${tg('fxoff','FX OFF',false)}</div>${renderSlots(false)}`;else h+=`<p class="hint wrap">Tieni premuto un effetto e scorri in verticale per dosarlo; con più dita ne usi più insieme. Pitch, filter e vibroflange partono dal centro, stutter e cutter vanno a tempo. Con hold restano accesi: doppio tocco per spegnerne uno.</p>`;
+ return h+'</div>'}
 
 /* ---------- Waveform editor ---------- */
 let peakCache={};
@@ -1113,7 +1150,12 @@ function drawWave(playhead){
  if(p.loop&&!p.pingpong){const x=X(p.start+p.loopPt*(p.end-p.start));g.fillStyle='#ffd23f';g.fillRect(x-1*dpr,0,2*dpr,H);g.font=`bold ${9*dpr}px sans-serif`;g.fillText('LOOP',x+3*dpr,H-4*dpr)}
  if(playhead!=null){g.fillStyle='#fff';g.fillRect(X(playhead)-1,0,2*dpr,H)}
 }
-function setupWave(){const cv=$('#wave');if(!cv)return;let drag=null;
+function setupWave(){const cv=$('#wave');if(!cv)return;let drag=null;const WP=new Map();let wpin=null,snap=null;
+ const pinchStart=()=>{const [a,b]=[...WP.values()],r=cv.getBoundingClientRect(),w=S.view[1]-S.view[0],mx=((a.x+b.x)/2-r.left)/r.width;wpin={d:Math.max(20,Math.abs(a.x-b.x)),w,f:S.view[0]+mx*w}};
+ cv.addEventListener('pointerdown',e=>{WP.set(e.pointerId,{x:e.clientX});if(WP.size===2){const p=S.pads[S.sel];if(p&&snap){p.start=snap[0];p.end=snap[1];p.loopPt=snap[2]}drag=null;pinchStart();drawWave();e.stopImmediatePropagation();return}if(WP.size>2){e.stopImmediatePropagation();return}const p=S.pads[S.sel];snap=p?[p.start,p.end,p.loopPt]:null},true);
+ cv.addEventListener('pointermove',e=>{const q=WP.get(e.pointerId);if(q)q.x=e.clientX;if(wpin&&WP.size===2){e.stopImmediatePropagation();const [a,b]=[...WP.values()],r=cv.getBoundingClientRect(),mx=((a.x+b.x)/2-r.left)/r.width;const w=clamp(wpin.w*wpin.d/Math.max(20,Math.abs(a.x-b.x)),0.002,1);const v0=clamp(wpin.f-mx*w,0,1-w);S.view=[v0,v0+w];drawWave()}},true);
+ const wEnd=e=>{WP.delete(e.pointerId);if(wpin){if(WP.size<2)wpin=null;drag=null;e.stopImmediatePropagation()}};cv.addEventListener('pointerup',wEnd,true);cv.addEventListener('pointercancel',wEnd,true);
+ cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect(),mx=clamp((e.clientX-r.left)/r.width,0,1),w0=S.view[1]-S.view[0],f=S.view[0]+mx*w0;let w=w0,v0;if(e.ctrlKey||e.metaKey||!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){w=clamp(w0*Math.exp(e.deltaY*0.004),0.002,1);v0=f-mx*w}else v0=S.view[0]+(e.deltaX||e.deltaY)/r.width*w0;v0=clamp(v0,0,1-w);S.view=[v0,v0+w];drawWave()},{passive:false});
  const fAt=e=>{const r=cv.getBoundingClientRect();return S.view[0]+clamp((e.clientX-r.left)/r.width,0,1)*(S.view[1]-S.view[0])};
  cv.addEventListener('pointerdown',e=>{const p=S.pads[S.sel];if(!p)return;cv.setPointerCapture(e.pointerId);const r=cv.getBoundingClientRect(),f=fAt(e),pxPerF=r.width/(S.view[1]-S.view[0]);const lp=p.start+p.loopPt*(p.end-p.start);
   const cand=[['start',p.start],['end',p.end]];if(p.loop&&!p.pingpong)cand.push(['lp',lp]);let best=null,bd=1e9;cand.forEach(([k,v])=>{const d=Math.abs(v-f)*pxPerF;if(d<bd){bd=d;best=k}});
@@ -1247,6 +1289,8 @@ const ACT={
  src:el=>{S.src=el.dataset.v;renderCtx()},
  monitor:async()=>{S.monitor=!S.monitor;if(S.monitor){try{await getMic()}catch(e){toast('Microfono non disponibile');S.monitor=false}}if(mic)mic.mon.gain.value=S.monitor?1:0;renderCtx()},
  sub:el=>{S.sub=el.dataset.v;renderCtx()},
+ smp:el=>{S.smp=el.dataset.v;renderCtx()},
+ pfs:el=>{S.pfs=el.dataset.v;renderCtx()},
  oneshot:()=>{pad().oneshot=!pad().oneshot;markDirty();renderCtx()},
  reverse:()=>{pad().reverse=!pad().reverse;markDirty();renderCtx()},
  loop:()=>{pad().loop=!pad().loop;markDirty();renderCtx()},
@@ -1295,6 +1339,7 @@ const ACT={
  smix:()=>{const [a,b]=SCOPY.pair,A_=S.seqs[a],B=S.seqs[b];pushUndo();B.ev=B.ev.concat(A_.ev.map(e=>({...e})));B.bars=Math.max(A_.bars,B.bars);closeSheet();S.cur=b;markDirty();renderCtx()},
  sadd:()=>{const [a,b]=SCOPY.pair,A_=S.seqs[a],B=S.seqs[b];if(A_.bars+B.bars>64){toast('Supererebbe 64 battute');return}pushUndo();const off=B.bars*S.bpb;B.ev=B.ev.filter(e=>e.t<off).concat(A_.ev.map(e=>({...e,t:e.t+off})));B.bars+=A_.bars;closeSheet();S.cur=b;markDirty();renderCtx()},
  keys:()=>{if(!S.kb.on){if(!S.pads[S.sel]){toast('Seleziona prima un pad con un sample');return}S.kb.pad=S.sel;S.kb.on=true;const b=kbBase();if(b!=null){S.kb.root=((Math.round(b)%12)+12)%12;S.kb.oct=0}}else S.kb.on=false;updatePads();if(S.tab==='sequence')renderCtx()},
+ vari:()=>{S.settings.vari=!S.settings.vari;toast(S.settings.vari?'Varispeed: pitch e velocità insieme':'Pitch senza cambiare durata');kbPrewarm();renderCtx()},
  sqsub:el=>{S.seqSub=el.dataset.v;renderCtx()},
  kbmode:el=>{S.kb.mode=el.dataset.v;updatePads();renderCtx()},
  scale:()=>{},
